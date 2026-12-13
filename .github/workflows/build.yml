@@ -21,14 +21,12 @@ jobs:
       - name: Build
         run: dotnet build PanningSpawnControl.csproj -c Release
 
-      - name: Prepare mod folder
+      - name: Build
+        run: dotnet build PanningSpawnControl.csproj -c Release
+
+      - name: Prepare output
         run: |
           mkdir -p output/PanningSpawnControl
+          find . -type f -name "PanningSpawnControl.dll"
           cp PanningSpawnControl/bin/Release/net9.0/PanningSpawnControl.dll output/PanningSpawnControl/
           cp manifest.json output/PanningSpawnControl/
-
-      - name: Upload mod
-        uses: actions/upload-artifact@v4
-        with:
-          name: PanningSpawnControl
-          path: output/PanningSpawnControl/
