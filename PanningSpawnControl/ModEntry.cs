@@ -1,6 +1,7 @@
 
 using System;
 using HarmonyLib;
+using Microsoft.Xna.Framework;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
@@ -16,7 +17,8 @@ namespace PanningSpawnControl
 
         public PanningManager Manager { get; private set; } = null!;
 
-        public bool IsEnabled { get; private set; } = true;
+        // Spawn disabled by default.
+        public bool IsEnabled { get; private set; } = false;
 
         public int DailyUses { get; private set; }
 
@@ -32,6 +34,7 @@ namespace PanningSpawnControl
             Manager = new PanningManager(this);
 
             var harmony = new Harmony(ModManifest.UniqueID);
+
             PanningPatch.Apply(harmony, Monitor);
 
             helper.Events.Input.ButtonPressed += OnButtonPressed;
@@ -40,13 +43,18 @@ namespace PanningSpawnControl
             helper.Events.Player.Warped += OnWarped;
 
             Monitor.Log(
-                "Panning Spawn Control initialized.",
+                "Panning Spawn Control initialized. Spawn is disabled by default.",
                 LogLevel.Info
             );
         }
 
-        private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
+        private void OnSaveLoaded(
+            object? sender,
+            SaveLoadedEventArgs e
+        )
         {
+            IsEnabled = false;
+
             PanningSaveData data =
                 Helper.Data.ReadSaveData<PanningSaveData>(SaveKey)
                 ?? new PanningSaveData();
@@ -60,18 +68,21 @@ namespace PanningSpawnControl
             Manager.ClearOwnedSpots();
 
             Monitor.Log(
-                $"Daily panning uses loaded: {DailyUses}/{MaxDailyUses}.",
-                LogLevel.Debug
+                $"Daily panning uses loaded: {DailyUses}/{MaxDailyUses}. Spawn is OFF.",
+                LogLevel.Info
             );
 
-            if (IsEnabled && DailyUses < MaxDailyUses)
-            {
-                Manager.TrySpawn(Game1.currentLocation);
-            }
+            // No automatic spawning when loading a save.
         }
 
-        private void OnDayStarted(object? sender, DayStartedEventArgs e)
+        private void OnDayStarted(
+            object? sender,
+            DayStartedEventArgs e
+        )
         {
+            // Reset spawn state every morning.
+            IsEnabled = false;
+
             DailyUses = 0;
 
             SaveDailyUses();
@@ -79,17 +90,17 @@ namespace PanningSpawnControl
             Manager.ClearOwnedSpots();
 
             Monitor.Log(
-                "Daily panning limit has been reset.",
-                LogLevel.Debug
+                "New day started. Daily limit reset. Spawn is OFF.",
+                LogLevel.Info
             );
 
-            if (IsEnabled)
-            {
-                Manager.TrySpawn(Game1.currentLocation);
-            }
+            // No automatic spawning at the beginning of a day.
         }
 
-        private void OnWarped(object? sender, WarpedEventArgs e)
+        private void OnWarped(
+            object? sender,
+            WarpedEventArgs e
+        )
         {
             if (!IsEnabled)
                 return;
@@ -100,7 +111,10 @@ namespace PanningSpawnControl
             Manager.TrySpawn(e.NewLocation);
         }
 
-        private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
+        private void OnButtonPressed(
+            object? sender,
+            ButtonPressedEventArgs e
+        )
         {
             if (!Context.IsWorldReady)
                 return;
@@ -133,7 +147,10 @@ namespace PanningSpawnControl
             }
         }
 
-        public void OnSpotCollected(GameLocation location)
+        public void OnSpotCollected(
+            GameLocation location,
+            Point collectedPoint
+        )
         {
             if (!Context.IsWorldReady)
                 return;
@@ -142,6 +159,9 @@ namespace PanningSpawnControl
                 return;
 
             if (DailyUses >= MaxDailyUses)
+                return;
+
+            if (collectedPoint == Point.Zero)
                 return;
 
             DailyUses++;
@@ -153,6 +173,7 @@ namespace PanningSpawnControl
                 LogLevel.Debug
             );
 
+            // Stop all spawning after the tenth collection.
             if (DailyUses >= MaxDailyUses)
             {
                 Manager.ClearOwnedSpots();
@@ -165,9 +186,29 @@ namespace PanningSpawnControl
                 return;
             }
 
+            // Remove the old ownership record.
             Manager.ForgetSpot(location);
 
-            Manager.TrySpawn(location);
+            // Respawn at the exact same tile.
+            bool respawned = Manager.TrySpawnAt(
+                location,
+                collectedPoint
+            );
+
+            if (respawned)
+            {
+                Monitor.Log(
+                    $"Instant respawn at original tile: {location.Name} {collectedPoint}.",
+                    LogLevel.Debug
+                );
+            }
+            else
+            {
+                Monitor.Log(
+                    $"Could not respawn at original tile: {location.Name} {collectedPoint}. No random fallback used.",
+                    LogLevel.Warn
+                );
+            }
         }
 
         private void SaveDailyUses()
