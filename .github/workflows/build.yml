@@ -1,8 +1,13 @@
-name: Build Panning Spawn Control
+
+name: Build PanningSpawnControl
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
@@ -10,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup .NET 9
@@ -18,15 +23,25 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
-      - name: Build
-        run: dotnet build PanningSpawnControl.csproj -c Release
+      - name: Restore dependencies
+        run: dotnet restore PanningSpawnControl.csproj
 
       - name: Build
-        run: dotnet build PanningSpawnControl.csproj -c Release
+        run: dotnet build PanningSpawnControl.csproj -c Release --no-restore
 
       - name: Prepare output
         run: |
           mkdir -p output/PanningSpawnControl
-          find . -type f -name "PanningSpawnControl.dll"
-          cp PanningSpawnControl/bin/Release/net9.0/PanningSpawnControl.dll output/PanningSpawnControl/
+          cp bin/Release/net9.0/PanningSpawnControl.dll output/PanningSpawnControl/
           cp manifest.json output/PanningSpawnControl/
+
+      - name: Create ZIP
+        run: |
+          cd output
+          zip -r PanningSpawnControl.zip PanningSpawnControl
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PanningSpawnControl
+          path: output/PanningSpawnControl.zip
