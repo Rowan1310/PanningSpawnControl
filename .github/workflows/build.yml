@@ -1,0 +1,34 @@
+name: Build Panning Spawn Control
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Build
+        run: dotnet build PanningSpawnControl.csproj -c Release
+
+      - name: Prepare mod folder
+        run: |
+          mkdir -p output/PanningSpawnControl
+          cp PanningSpawnControl/bin/Release/net9.0/PanningSpawnControl.dll output/PanningSpawnControl/
+          cp manifest.json output/PanningSpawnControl/
+
+      - name: Upload mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: PanningSpawnControl
+          path: output/PanningSpawnControl/
