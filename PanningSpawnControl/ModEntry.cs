@@ -1,7 +1,8 @@
 
+using System;
+using HarmonyLib;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
-using StardewModdingAPI.Utilities;
 using StardewValley;
 
 namespace PanningSpawnControl
@@ -30,7 +31,8 @@ namespace PanningSpawnControl
 
             Manager = new PanningManager(this);
 
-            PanningPatch.Apply(this);
+            var harmony = new Harmony(ModManifest.UniqueID);
+            PanningPatch.Apply(harmony, Monitor);
 
             helper.Events.Input.ButtonPressed += OnButtonPressed;
             helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
