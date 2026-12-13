@@ -1,0 +1,9 @@
+{
+  "Name": "Panning Spawn Control",
+  "Author": "Rowan1310",
+  "Version": "1.0.0",
+  "Description": "Manually control panning spot spawning with a daily collection limit.",
+  "UniqueID": "Rowan1310.PanningSpawnControl",
+  "EntryDll": "PanningSpawnControl.dll",
+  "MinimumApiVersion": "4.3.2"
+}
