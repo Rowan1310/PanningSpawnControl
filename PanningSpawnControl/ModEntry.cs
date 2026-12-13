@@ -1,172 +1,182 @@
-using HarmonyLib;
+
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
+using StardewModdingAPI.Utilities;
 using StardewValley;
 
-namespace PanningSpawnControl;
-
-internal sealed class ModEntry : Mod
+namespace PanningSpawnControl
 {
-    internal static ModEntry Instance { get; private set; } = null!;
-
-    internal PanningManager Manager { get; private set; } = null!;
-
-    internal bool IsEnabled { get; private set; }
-
-    internal int DailyUses { get; private set; }
-
-    private const string SaveKey = "DailyPanningUses";
-
-    public override void Entry(IModHelper helper)
+    internal sealed class ModEntry : Mod
     {
-        Instance = this;
-        Manager = new PanningManager(this);
+        private const string SaveKey = "DailyPanningUses";
+        private const int MaxDailyUses = 10;
 
-        PanningPatch.Apply(
-            new Harmony(ModManifest.UniqueID),
-            Monitor
-        );
+        public static ModEntry Instance { get; private set; } = null!;
 
-        helper.Events.Input.ButtonPressed += OnButtonPressed;
-        helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
-        helper.Events.GameLoop.DayStarted += OnDayStarted;
-        helper.Events.Player.Warped += OnPlayerWarped;
+        public PanningManager Manager { get; private set; } = null!;
 
-        Monitor.Log(
-            "Panning Spawn Control initialized.",
-            LogLevel.Info
-        );
-    }
+        public bool IsEnabled { get; private set; } = true;
 
-    private void OnButtonPressed(
-        object? sender,
-        ButtonPressedEventArgs e
-    )
-    {
-        if (e.Button != SButton.Z || !Context.IsWorldReady)
-            return;
+        public int DailyUses { get; private set; }
 
-        if (IsEnabled)
+        private sealed class PanningSaveData
         {
-            IsEnabled = false;
-            Manager.ClearOwnedSpots();
+            public int DailyUses { get; set; }
+        }
+
+        public override void Entry(IModHelper helper)
+        {
+            Instance = this;
+
+            Manager = new PanningManager(this);
+
+            PanningPatch.Apply(this);
+
+            helper.Events.Input.ButtonPressed += OnButtonPressed;
+            helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
+            helper.Events.GameLoop.DayStarted += OnDayStarted;
+            helper.Events.Player.Warped += OnWarped;
 
             Monitor.Log(
-                "Manual panning spawn disabled. Mod spots removed.",
+                "Panning Spawn Control initialized.",
                 LogLevel.Info
             );
-
-            return;
         }
 
-        if (DailyUses >= 10)
+        private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
         {
-            Monitor.Log(
-                "Daily panning limit reached (10/10).",
-                LogLevel.Warn
+            PanningSaveData data =
+                Helper.Data.ReadSaveData<PanningSaveData>(SaveKey)
+                ?? new PanningSaveData();
+
+            DailyUses = Math.Clamp(
+                data.DailyUses,
+                0,
+                MaxDailyUses
             );
-            return;
-        }
 
-        if (Game1.currentLocation == null)
-            return;
-
-        IsEnabled = true;
-
-        if (!Manager.TrySpawn(Game1.currentLocation))
-        {
-            IsEnabled = false;
-
-            Monitor.Log(
-                "No valid panning water spot found in this location.",
-                LogLevel.Warn
-            );
-            return;
-        }
-
-        Monitor.Log(
-            $"Manual panning spawn enabled ({DailyUses}/10).",
-            LogLevel.Info
-        );
-    }
-
-    private void OnSaveLoaded(
-        object? sender,
-        SaveLoadedEventArgs e
-    )
-    {
-        IsEnabled = false;
-
-        DailyUses =
-            Helper.Data.ReadSaveData<int?>(SaveKey) ?? 0;
-
-        Manager.ClearAllLocations(Game1.locations);
-
-        Monitor.Log(
-            $"Daily panning count restored: {DailyUses}/10.",
-            LogLevel.Info
-        );
-    }
-
-    private void OnDayStarted(
-        object? sender,
-        DayStartedEventArgs e
-    )
-    {
-        DailyUses = 0;
-
-        Helper.Data.WriteSaveData(SaveKey, DailyUses);
-
-        Manager.ClearAllLocations(Game1.locations);
-
-        if (IsEnabled && Game1.currentLocation != null)
-            Manager.TrySpawn(Game1.currentLocation);
-
-        Monitor.Log(
-            "Daily panning counter reset.",
-            LogLevel.Info
-        );
-    }
-
-    private void OnPlayerWarped(
-        object? sender,
-        WarpedEventArgs e
-    )
-    {
-        if (!IsEnabled || DailyUses >= 10)
-            return;
-
-        Manager.TrySpawn(e.NewLocation);
-    }
-
-    internal void OnSpotCollected(GameLocation location)
-    {
-        if (!IsEnabled || DailyUses >= 10)
-            return;
-
-        DailyUses++;
-
-        Helper.Data.WriteSaveData(SaveKey, DailyUses);
-
-        Monitor.Log(
-            $"Panning collected: {DailyUses}/10.",
-            LogLevel.Info
-        );
-
-        if (DailyUses >= 10)
-        {
             Manager.ClearOwnedSpots();
 
             Monitor.Log(
-                "Daily limit reached. All remaining mod spots removed.",
-                LogLevel.Warn
+                $"Daily panning uses loaded: {DailyUses}/{MaxDailyUses}.",
+                LogLevel.Debug
             );
 
-            return;
+            if (IsEnabled && DailyUses < MaxDailyUses)
+            {
+                Manager.TrySpawn(Game1.currentLocation);
+            }
         }
 
-        Manager.ForgetSpot(location);
+        private void OnDayStarted(object? sender, DayStartedEventArgs e)
+        {
+            DailyUses = 0;
 
-        Manager.TrySpawn(location);
+            SaveDailyUses();
+
+            Manager.ClearOwnedSpots();
+
+            Monitor.Log(
+                "Daily panning limit has been reset.",
+                LogLevel.Debug
+            );
+
+            if (IsEnabled)
+            {
+                Manager.TrySpawn(Game1.currentLocation);
+            }
+        }
+
+        private void OnWarped(object? sender, WarpedEventArgs e)
+        {
+            if (!IsEnabled)
+                return;
+
+            if (DailyUses >= MaxDailyUses)
+                return;
+
+            Manager.TrySpawn(e.NewLocation);
+        }
+
+        private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
+        {
+            if (!Context.IsWorldReady)
+                return;
+
+            if (e.Button != SButton.Z)
+                return;
+
+            IsEnabled = !IsEnabled;
+
+            if (!IsEnabled)
+            {
+                Manager.ClearOwnedSpots();
+
+                Monitor.Log(
+                    "Manual panning spawning disabled.",
+                    LogLevel.Info
+                );
+            }
+            else
+            {
+                if (DailyUses < MaxDailyUses)
+                {
+                    Manager.TrySpawn(Game1.currentLocation);
+                }
+
+                Monitor.Log(
+                    $"Manual panning spawning enabled. Daily uses: {DailyUses}/{MaxDailyUses}.",
+                    LogLevel.Info
+                );
+            }
+        }
+
+        public void OnSpotCollected(GameLocation location)
+        {
+            if (!Context.IsWorldReady)
+                return;
+
+            if (!IsEnabled)
+                return;
+
+            if (DailyUses >= MaxDailyUses)
+                return;
+
+            DailyUses++;
+
+            SaveDailyUses();
+
+            Monitor.Log(
+                $"Panning collected: {DailyUses}/{MaxDailyUses}.",
+                LogLevel.Debug
+            );
+
+            if (DailyUses >= MaxDailyUses)
+            {
+                Manager.ClearOwnedSpots();
+
+                Monitor.Log(
+                    "Daily panning limit reached. No more spots will spawn today.",
+                    LogLevel.Info
+                );
+
+                return;
+            }
+
+            Manager.ForgetSpot(location);
+
+            Manager.TrySpawn(location);
+        }
+
+        private void SaveDailyUses()
+        {
+            Helper.Data.WriteSaveData(
+                SaveKey,
+                new PanningSaveData
+                {
+                    DailyUses = DailyUses
+                }
+            );
+        }
     }
 }
